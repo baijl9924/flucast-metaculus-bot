@@ -1,0 +1,56 @@
+name: Weekly Flu Forecast
+
+on:
+  schedule:
+    # Fridays 18:00 UTC (after CDC FluView & FluSight weekly updates)
+    - cron: "0 18 * * 5"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "dry-run or submit"
+        required: true
+        default: "dry-run"
+        type: choice
+        options:
+          - dry-run
+          - submit
+
+jobs:
+  forecast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install --upgrade pip && pip install -e .
+      - name: Run weekly forecast
+        env:
+          METACULUS_TOKEN: ${{ secrets.METACULUS_TOKEN }}
+        run: |
+          MODE="${{ github.event.inputs.mode || '' }}"
+          if [ -z "$MODE" ]; then
+            if [ -n "$METACULUS_TOKEN" ]; then
+              MODE="submit"
+            else
+              MODE="dry-run"
+            fi
+          fi
+          if [ "$MODE" = "submit" ]; then
+            if [ -z "$METACULUS_TOKEN" ]; then
+              echo "METACULUS_TOKEN secret is missing; running dry-run instead."
+              python -m flucast dry-run
+            else
+              python -m flucast submit
+            fi
+          else
+            python -m flucast dry-run
+          fi
+      - name: Upload forecast artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: forecasts-latest
+          path: |
+            forecasts_latest.json
+            forecasts_latest.md
+          retention-days: 30
